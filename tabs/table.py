@@ -1,6 +1,7 @@
 from copy import deepcopy
 from datetime import datetime
 from .autotype import autotype, _cast_column, _cast_value
+import operator
 
 class Table:
     """
@@ -170,12 +171,62 @@ class Table:
         self._data = data
         self._types = types
 
-    """ПОДДЕРЖКА ОПЕРАЦИЙ СРАВНЕНИЯ""" # САНЯ СЮДА ПИШЕШЬ
+    """ПОДДЕРЖКА ОПЕРАЦИЙ СРАВНЕНИЯ"""
+
+    def filter_rows(self, bool_list, copy_table=False):
+
+        selected = []
+        if not all(isinstance(keep, bool) for keep in bool_list):
+            raise TypeError('Маска должна быть из булевских значений!')
+
+        if len(bool_list) != len(self._data):
+            raise ValueError('Длины должны быть равны!')
+
+        for row, keep in zip(self._data, bool_list):
+            if keep is True:
+                selected.append(row)
+
+        if copy_table:
+            selected = deepcopy(selected)
+
+        return Table(self._columns, selected, types=self.types)
+
+    def _compare(self, column1, table2, column2, operation):
+
+        values1 = self.get_values(column1)
+        values2 = table2.get_values(column2)
+        bool_list = []
+
+        if len(values1) != len(values2):
+            raise ValueError('Длины должны быть равны!')
+
+        for value1, value2 in zip(values1, values2):
+            bool_list.append(operation(value1, value2))
+
+        return bool_list
+
+    def eq(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.eq)
+
+    def gr(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.gt)
+
+    def ls(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.lt)
+
+    def ge(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.ge)
+
+    def le(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.le)
+
+    def ne(self, column1, table2, column2):
+        return self._compare(column1, table2, column2, operator.ne)
 
     """ПОДДЕРЖКА АРИФМЕТИЧЕСКИХ ОПЕРАЦИЙ"""
-    def __add__(self, other):
-        if other.idi_naxyi
 
+    def __add__(self, other):
+        pass
     def __sub__(self, other):
         pass
 
