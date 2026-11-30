@@ -206,6 +206,18 @@ def _cast_column(data, column_index: int, cur_type, new_type):
     for row, new_value in zip(data, new_values):
         row[column_index] = new_value
 
+def infer_column_type(data, column_index):
+    column_types = set()
+    for row in data:
+        cell_type = _get_cell_type(row[column_index])
+        if cell_type is not None:
+            column_types.add(cell_type)
+
+    if len(column_types):
+        return next(iter(column_types))
+
+    return _merge_types(column_types)
+
 
 def autotype(table):
     """
@@ -226,18 +238,8 @@ def autotype(table):
             )
 
     for column_index in range(n_cols):
-        column_types = set()
-        for row in data:
-            cell_type = _get_cell_type(row[column_index])
-            if cell_type is not None:
-                column_types.add(cell_type)
-
         col_name = columns[column_index]
-        if len(column_types) == 1:
-            new_types[col_name] = next(iter(column_types))
-        elif len(column_types) > 1:
-            new_types[col_name] = _merge_types(column_types)
-
+        new_types[col_name] = infer_column_type(data, column_index)
         _cast_column(data, column_index, cur_types[col_name], new_types[col_name])
         cur_types[col_name] = new_types[col_name]
 

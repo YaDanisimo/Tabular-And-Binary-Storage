@@ -1,5 +1,5 @@
 from copy import deepcopy
-from .autotype import _cast_column, _cast_value
+from .autotype import _cast_column, infer_column_type
 import operator
 
 class Table:
@@ -127,34 +127,37 @@ class Table:
 
     """ДЛЯ ИЗМЕНЕНИЯ ДАННЫХ""" # set функции
 
-
-    def set_value(self, value, column=0):  # Изменяет значение согласно ожидаемому и изменяет _data
+    def set_value(self, value, column=0, autotype=True):  # Изменяет значение согласно ожидаемый и изменяет _data
         if len(self._data) != 1:
-            raise ValueError('Ожидалась одна строка!')
-
-        column = self._column_index(column)
-        expected_type = self._types[self._columns[column]]
-
-        if value is not None and type(value) is not expected_type:
-            value = _cast_value(value, type(value), expected_type)
+            raise ValueError('Таблица состоит более чем из одной строки!')
 
         self._data[0][column] = value
 
-    def set_values(self, values, column=0): # преобразуем новые значения под ожидаемый тип столбца
+        if autotype:
+            expected_type = infer_column_type(self._data, column)
+        else:
+            expected_type = self._types[column]
+
+        column_name = self._columns[column]
+        _cast_column(self._data, column, self._types[column_name], expected_type)
+
+
+    def set_values(self, values, column=0, autotype=True): # преобразуем новые значения под ожидаемый тип столбца
         column = self._column_index(column)
-        expected_type = self._types[self._columns[column]]
-        converted_values = []
 
         if len(values) != len(self._data):
             raise ValueError('Количество новых значений не равно количеству строк!')
 
-        for value in values:
-            if type(value) is not expected_type and value is not None:
-                value = _cast_value(value, type(value), expected_type)
-            converted_values.append(value)
+        for i in range(len(self)):
+            self._data[i][column] =  values[i]
 
-        for new_value, old_row in zip(converted_values, self._data):
-            old_row[column] = new_value
+        if autotype:
+            expected_type = infer_column_type(self._data, column)
+        else:
+            expected_type = self._types[column]
+
+        column_name = self._columns[column]
+        _cast_column(self._data, column, self._types[column_name], expected_type)
 
     def set_column_types(self, types_dict, by_number=True): # выполняет преобразование на глубокой копии, а затем заменяет данные и обновляет _types только у той таблицы, на которой его вызвали
         data = deepcopy(self._data)
@@ -265,10 +268,6 @@ class Table:
             col_name = self._resolve_column(operand)
             return self.get_values(col_name), self._types[col_name]
 
-        if isinstance(operand, int) and not isinstance(operand, bool):
-            col_name = self._resolve_column(operand)
-            return self.get_values(col_name), self._types[col_name]
-
         if isinstance(operand, (int, float, bool)):
             return [operand] * len(self._data), type(operand)
 
@@ -369,9 +368,7 @@ class Table:
     def _operand_name(self, op_val):
         if isinstance(op_val, str):
             return self._resolve_column(op_val)
-        if isinstance(op_val, int) and not isinstance(op_val, bool):
-            return self._resolve_column(op_val)
-        return str(op_val)
+        return op_val
 
     def _binary_op(self, op: str, left, right, into=None):
         left_name = self._operand_name(left)
@@ -404,7 +401,7 @@ class Table:
                     raise ZeroDivisionError(
                     f"Деление на ноль в строке {i}."
                     f"(операнды: {a} {op} {b})"
-                ),
+                )
 
             result_vals.append(val)
 
