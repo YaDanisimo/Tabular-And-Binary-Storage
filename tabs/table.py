@@ -1,6 +1,5 @@
 from copy import deepcopy
-from datetime import datetime
-from .autotype import autotype, _cast_column, _cast_value
+from .autotype import _cast_column, _cast_value
 
 class Table:
     """
@@ -20,11 +19,21 @@ class Table:
 
     """ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ"""
 
-    def _resolve_column(self, column):
-        if isinstance(column, int):
-            return self._columns[column]
-        else:
-            return column
+    def _resolve_column(self, column: int | str):
+        if isinstance(column, int): # случай с индексом
+            if column < len(self._columns):
+                return self._columns[column]
+
+            raise IndexError(f"индекс {column} выходи за пределы диапазона")
+
+        if isinstance(column, str): # случай с названием столбца
+            if column in self._columns:
+                return column
+
+            raise ValueError(f"Столбца {column} не существует")
+
+        raise TypeError(f"Недопустимый тип: {type(column).__name__}")
+
 
     def _column_index(self, column):
         """Возвращает индекс столбца по имени или индексу апхахппх"""
@@ -170,32 +179,204 @@ class Table:
         self._data = data
         self._types = types
 
-    """ПОДДЕРЖКА ОПЕРАЦИЙ СРАВНЕНИЯ""" # САНЯ СЮДА ПИШЕШЬ
+    """ОБРАЩЕНИЕ К СТОЛБЦУ""" # обращения типа table[column] = values
 
-    """ПОДДЕРЖКА АРИФМЕТИЧЕСКИХ ОПЕРАЦИЙ"""
-    def __add__(self, other):
-        if other.idi_naxyi
+    def __getitem__(self, column: int | str):
+        index = self._column_index(self._resolve_column(column))
+        return  [row[index] for row in self._data] # список значений столбца (копия)
 
-    def __sub__(self, other):
-        pass
+    def __setitem__(self, column: int | str, values: list | tuple):
+        self.set_values(column=column, values=values)
 
-    def __mul__(self, other):
-        pass
+    # def __delitem__(self, index):
+    #     del self.items[index]
 
-    def __truediv__(self, other):
-        pass
 
-    def __radd__(self, other):
-        pass
+    """АРИФМЕТИЧЕСКИЕ ОПЕРАЦИИ"""
 
-    def __rsub__(self, other):
-        pass
+    _OPS = {
+        "+": lambda x, y: x + y,
+        "-": lambda x, y: x - y,
+        "*": lambda x, y: x * y,
+        "/": lambda x, y: x / y if y != 0 else "error"
+    }
 
-    def __rmul__(self, other):
-        pass
+    def _resolve_operand(self, operand):
+        """
+        Возвращает (список значений, тип операнда).
+        Допустимые операнды:
+          - str значения столбца
+          - int/float/bool (скаляр)
+          - list/tuple
+        """
+        if isinstance(operand, str):
+            col_name = self._resolve_column(operand)
+            return self.get_values(col_name), self._types[col_name]
 
-    def __rtruediv__(self, other):
-        pass
+        if isinstance(operand, int) and not isinstance(operand, bool):
+            col_name = self._resolve_column(operand)
+            return self.get_values(col_name), self._types[col_name]
+
+        if isinstance(operand, (int, float, bool)):
+            return [operand] * len(self._data), type(operand)
+
+        if isinstance(operand, (list, tuple)):
+            if len(operand) != len(self._data):
+                raise ValueError(
+                    f"Длина списка операндов ({len(operand)}) не равна "
+                    f"числу строк ({len(self._data)})"
+                )
+            return list(operand), self._infer_list_type(operand)
+
+        raise TypeError(
+            f"Недопустимый тип операнда: {type(operand).__name__}. "
+            f"Ожидалось: str, int, float, bool, list, tuple"
+        )
+
+    def _infer_list_type(self, values: list | tuple):
+        """Определяет тип списка значений по его ненулевым элементам."""
+        list_types = set()
+        for val in values:
+            if val is None:
+                continue
+            val_type = type(val)
+            if val_type not in (int, float, bool):
+                raise TypeError(
+                    f"Список содержит недопустимый тип: {val_type.__name__}. "
+                    f"Разрешены: int, float, bool"
+                )
+            list_types.add(val_type)
+        if not list_types:
+            return int
+        if float in list_types:
+            return float
+        if int in list_types:
+            return int
+        return bool
+
+    def _result_type(self, op: str, type1, type2):
+        """
+        Определяет тип результата операции по типам операндов.
+        Правила:
+
+        """
+        allowed = {int, float, bool}
+        if type1 not in allowed or type2 not in allowed:
+            raise TypeError(
+                f"Операция {op} не поддерживается для типов "
+                f"{type1.__name__} и {type2.__name__}"
+            )
+
+        if op == "/":
+            return float
+        if type1 is float or type2 is float:
+            return float
+        if type1 is int or type2 is int:
+            return int
+
+        return int
+
+    def _apply_none(self, op: str, a, b):
+        """Для +, - как 0, для *, / как 1"""
+        if a is None and b is None:
+            return None
+
+        neutral = 0 if op in ("+", "-") else 1
+        na = neutral if a is None else a
+        nb = neutral if b is None else b
+        return self._OPS[op](na, nb)
+
+    def _generate_result_name(self, left_name: str, op: str, right_name: str) -> str:
+        """Генерирует уникальное имя для результирующего столбца."""
+        ops = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
+        base = f"({left_name}_{ops[op]}_{right_name})"
+        name = base
+        i = 1
+        while name in self._columns:
+            name = f"{base}_{i}"
+            i += 1
+        return name
+
+    def _store_column(self, name: str, values: list | tuple, type_):
+        """
+        Записывает значения в столбец.
+        Если столбец существует - перезаписывает и обновляет тип.
+        Если нет - создаёт новый.
+        """
+        if name in self._columns:
+            idx = self._columns.index(name)
+            for row, val in zip(self._data, values):
+                row[idx] = val
+            self._types[name] = type_
+        else:
+            self._columns.append(name)
+            for row, val in zip(self._data, values):
+                row.append(val)
+            self._types[name] = type_
+
+    def _operand_name(self, op_val):
+        if isinstance(op_val, str):
+            return self._resolve_column(op_val)
+        if isinstance(op_val, int) and not isinstance(op_val, bool):
+            return self._resolve_column(op_val)
+        return str(op_val)
+
+    def _binary_op(self, op: str, left, right, into=None):
+        left_name = self._operand_name(left)
+        right_name = self._operand_name(right)
+
+        left_vals, l_type = self._resolve_operand(left)
+        right_vals, r_type = self._resolve_operand(right)
+
+        if l_type not in (int, float, bool):
+            raise TypeError(
+                f"Столбец '{left_name}' имеет тип {l_type.__name__}, "
+                f"не поддерживающий арифметические операции"
+            )
+        if r_type not in (int, float, bool):
+            raise TypeError(
+                f"Операнд имеет тип {r_type.__name__}, "
+                f"не поддерживающий арифметические операции"
+            )
+
+        res_type = self._result_type(op, l_type, r_type)
+
+        result_vals = []
+        for i, (a, b) in enumerate(zip(left_vals, right_vals)):
+
+            if a is None or b is None:
+                val = self._apply_none(op, a, b)
+            else:
+                val = self._OPS[op](a, b)
+                if val == "error":
+                    raise ZeroDivisionError(
+                    f"Деление на ноль в строке {i}."
+                    f"(операнды: {x} {/} {y})"
+                ),
+
+            result_vals.append(val)
+
+        if into is None:
+            into = self._generate_result_name(left_name, op, right_name)
+        elif not isinstance(into, str):
+            raise TypeError(
+                f"Параметр 'into' должен быть str, получено {type(into).__name__}"
+            )
+
+        self._store_column(into, result_vals, res_type)
+        return self
+
+    def add(self, left, right, into=None):
+        return self._binary_op("+", left, right, into)
+
+    def sub(self, left, right, into=None):
+        return self._binary_op("-", left, right, into)
+
+    def mul(self, left, right, into=None):
+        return self._binary_op("*", left, right, into)
+
+    def div(self, left, right, into=None):
+        return self._binary_op("/", left, right, into)
 
     """ВЫВОД ТАБЛИЦЫ"""
 
