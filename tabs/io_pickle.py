@@ -1,50 +1,63 @@
 from .table import Table
+from .combine import split, concat
 import pickle
+from pathlib import Path
 
 
-def _get_data(path):
+def _import_table(path):
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Файл не найден: {path}")
+
     with open(path, mode='rb') as file:
-        data = pickle.load(file)
+        table = pickle.load(file)
 
-    return data
+    return table
 
 
 def load_table(*paths):
-    tables = []
 
     if not paths:
-        return None
+        raise ValueError("Не передан ни один путь к файлу")
 
+    table = None
     for path in paths:
-        table = Table(_get_data(path))
-        tables.append(table)
+        sub_table = _import_table(path)
+        if table is None:
+            table = sub_table
+        else:
+            table = concat(table, sub_table)
 
-    return tables[0] if len(tables) == 1 else tables
+    return table
 
+def _save_pickle(path, table):
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-def _save_pickle(path, data):
     with open(path, mode='wb') as file:
-        pickle.dump(data, file)
+        pickle.dump(table, file)
 
 
-def save_table(table: Table, path, max_rows=None):
-    data = table.get_data()
+def save_table(table: Table, name: str, path: Path | str, max_rows=None):
     if path[-4:] == ".pkl":
         path = path[:-4]
 
+    base = Path(path) / name
+
     if max_rows is None:
-        _save_pickle(path, data)
+        path = base.with_suffix(".pkl")
+        _save_pickle(path, table)
 
     elif isinstance(max_rows, int) and max_rows > 0:
-        data_size = len(data)
-        left_border = 0
-        right_border = max_rows
+        file_prefix = 0
+        while max_rows < len(table):
+            sub_table, table = split(table, max_rows)
+            current_path = base.with_name(f"{base.name}_{file_prefix}.pkl")
+            _save_pickle(current_path, sub_table)
 
-        prefix = 0
-        while left_border < data_size:
-            chunked_data = data[left_border:right_border]
-            _save_pickle(path + f"_{prefix}.pkl", chunked_data)
+            file_prefix += 1
 
-            prefix += 1
-            left_border += max_rows
-            right_border = min(right_border + max_rows, data_size)
+        current_path = base.with_name(f"{base.name}_{file_prefix}.pkl")
+        _save_pickle(current_path, table)
+
+    else:
+        raise ValueError(f"max_rows должен быть положительным int или None, получено {max_rows}")
