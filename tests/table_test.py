@@ -24,12 +24,13 @@ assert table.get_rows_by_index(index).data[0] == table.data[0]
 # 2. SET VALUE
 original = table.data
 
-row.set_value("500", "blocks_mined")
+row.set_value(500, "blocks_mined")
+
 assert row.get_value("blocks_mined") == 500
 assert table.data == original
 
 # 3. SET VALUES
-table.set_values(["500"] * len(table), "blocks_mined")
+table.set_values([500] * len(table), "blocks_mined")
 assert table.get_values("blocks_mined") == [500] * len(table)
 
 # 4. SET COLUMN TYPES
@@ -113,3 +114,7 @@ assert table.get_values('a') == [8, 4, 6]
 assert copied.get_value('a') == 7
 
 print('Все проверки сравнений прошли')
+table['a'] = [False, 10.2, 10]
+table.add("a", 3)
+print(table['a'])
+table.print_table()

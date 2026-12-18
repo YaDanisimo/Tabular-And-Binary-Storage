@@ -68,7 +68,7 @@ class Table:
 
 
     def get_value(self, column=0):
-
+        '''возвращает одно значение у таблицы из одной строки'''
         if len(self._data) != 1:
             raise ValueError('Ожидалась одна строка!')
 
@@ -77,6 +77,7 @@ class Table:
         return value[0]
 
     def get_values(self, column=0):
+        '''возвращает спислк значений по столбцу'''
         column = self._column_index(column)
         values = []
 
@@ -86,6 +87,7 @@ class Table:
         return values
 
     def get_rows_by_number(self, start, stop=None, copy_table=False):
+        '''возвращает представление по выбранному диапазону'''
         if stop is None:
             stop = start + 1
 
@@ -98,6 +100,7 @@ class Table:
 
 
     def get_rows_by_index(self, *values, copy_table=False):
+        '''возвращает строки по выбранным индексам'''
         index_column = 0
         rows = []
 
@@ -114,6 +117,7 @@ class Table:
         return Table(self._columns, rows, self._types)
 
     def get_column_types(self, by_number=True):
+        '''возвращает словрь типов {'column': type}'''
         if not by_number:
             return self.types
 
@@ -127,22 +131,26 @@ class Table:
 
     """ДЛЯ ИЗМЕНЕНИЯ ДАННЫХ""" # set функции
 
-    def set_value(self, value, column=0, autotype=True):  # Изменяет значение согласно ожидаемый и изменяет _data
+    def set_value(self, value, column=0, autotype=True):  #
+        '''Изменяет значение у единственной строки'''
         if len(self._data) != 1:
             raise ValueError('Таблица состоит более чем из одной строки!')
 
-        self._data[0][column] = value
+        column_index = self._column_index(column)
+        column_name = self._columns[column_index]
+
+        self._data[0][column_index] = value
 
         if autotype:
-            expected_type = infer_column_type(self._data, column)
+            expected_type = infer_column_type(self._data, column_index)
         else:
-            expected_type = self._types[column]
+            expected_type = self._types[column_name]
 
-        column_name = self._columns[column]
-        _cast_column(self._data, column, self._types[column_name], expected_type)
+        _cast_column(self._data, column_index, self._types[column_name], expected_type)
 
 
-    def set_values(self, values, column=0, autotype=True): # преобразуем новые значения под ожидаемый тип столбца
+    def set_values(self, values, column=0, autotype=True):
+        '''изменяет и преобразует в соответствующий список значений'''
         column = self._column_index(column)
 
         if len(values) != len(self._data):
@@ -159,7 +167,8 @@ class Table:
         column_name = self._columns[column]
         _cast_column(self._data, column, self._types[column_name], expected_type)
 
-    def set_column_types(self, types_dict, by_number=True): # выполняет преобразование на глубокой копии, а затем заменяет данные и обновляет _types только у той таблицы, на которой его вызвали
+    def set_column_types(self, types_dict, by_number=True):
+        '''выполняет преобразование на глубокой копии, а затем заменяет данные и обновляет _types только у той таблицы, на которой его вызвали'''
         data = deepcopy(self._data)
         types = deepcopy(self._types)
 
@@ -183,15 +192,26 @@ class Table:
         self._data = data
         self._types = types
 
-    """ОБРАЩЕНИЕ К СТОЛБЦУ""" # обращения типа table[column] = values
+    """ОБРАЩЕНИЕ К СТОЛБЦУ"""
 
     def __getitem__(self, column: int | str):
+        '''возвращает список столбца при оращении table[column]'''
         index = self._column_index(self._resolve_column(column))
         return  [row[index] for row in self._data] # список значений столбца (копия)
 
-    def __setitem__(self, column: int | str, values: list | tuple):
-        self.set_values(column=column, values=values)
-
+    def __setitem__(self, column: int | str, values):
+        if isinstance(values, (list, tuple)):
+            if len(values) > 1:
+                self.set_values(values, column)
+            elif len(values) == 1:
+                self.set_value(values, column)
+            else:
+                raise ValuerError(f"Был передан пустой список.")
+            self.set_values(column=column, values=values)
+        elif isinstance(values, (int, float, bool, str, datetime)):
+            self.set_value(values, column)
+        else:
+            raise TypeError(f"Был передан неподерживаемый тип: {type(values).__name__}")
     # def __delitem__(self, index):
     #     del self.items[index]
 
@@ -371,6 +391,7 @@ class Table:
         return op_val
 
     def _binary_op(self, op: str, left, right, into=None):
+
         left_name = self._operand_name(left)
         right_name = self._operand_name(right)
 
